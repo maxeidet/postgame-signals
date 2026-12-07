@@ -8,10 +8,10 @@
 
 ## 1. Forskningsfrågor
 
-- **RQ1 (beskrivande):** Skiljer sig spelares och tränares språk efter vinster respektive förluster i NHL-slutspelet? Mät sentiment, pronomen ("vi" jämfört med "jag"), garderingsord och osäkerhet, ansvarsord och svarslängd.
-- **RQ2 (prediktiv, kärnfrågan):** Kan språket i intervjuerna efter match 1–3 i en serie förutsäga vem som vinner serien, **utöver** det man redan vet från ställningen (och eventuellt seedning)?
-- **RQ3 (tolkning):** Vilka ord och språkliga drag driver förutsägelserna (log-odds, LIME/SHAP, koefficienter)?
-- *Möjlig utbyggnad:* jämför med NCAA Frozen Four (finns på ASAP till 2026) eller över tid (1997–2019).
+- **RQ1 (klassificering):** Går det att avgöra från en spelares eller tränares svar om laget vann eller förlorade matchen? Hur väl klarar sig olika metoder (Naive Bayes, TF-IDF + LR, embeddings, finjusterad BERT, zero-shot-LLM) jämfört med baslinjer?
+- **RQ2 (prediktiv, kärnfrågan):** Kan språket i intervjuerna efter match k förutsäga vem som vinner nästa match och serien, **utöver** det man redan vet från ställningen?
+- **RQ3 (tolkning):** Vad skiljer vinnarnas och förlorarnas språk åt, och hur förändras det genom serien? Undersöks med LDA över tid, TF-IDF-nyckelord, klustring och felanalys.
+- *Möjlig utbyggnad:* jämför med NCAA Frozen Four (finns på ASAP till 2026).
 
 **Hypotes:** Språket speglar till stor del resultat som redan hänt. Det intressanta är om det finns *extra* signal, t.ex. att lag som förlorar serien uttrycker mer osäkerhet redan när ställningen är jämn. Ett nollresultat (ingen extra signal) är också godkänt och intressant.
 
@@ -48,55 +48,83 @@ Nämn det tidigare projektet kort i rapporten. Kickoff-bilderna säger uttryckli
 - Koppla varje transkript till **lag**, **match (datum)** och **resultat i den matchen**. Transkript ligger normalt dagen efter eller samma kväll. Hantera intervjuer *före* match (t.ex. media day eller morning skate) separat.
 
 ### 3.3 Att koppla talare till lag
-- Talarnamn behöver kopplas till ett lag, t.ex. via:
-  1. eventets titel (`… : BLACKHAWKS v LIGHTNING`) plus att avgöra vilket lag talaren tillhör
-  2. ASAP:s spelarsidor (`show_player.php`)
-  3. laguppställningar från NHL-API:t eller Hockey-Reference
+- Görs som **entity linking (L3)**, se 4.1:
+  - kunskapsbas: laguppställningar från NHL-API:t eller Hockey-Reference (och ev. ASAP:s spelarsidor `show_player.php`)
+  - kontext: eventets titel (`… : BLACKHAWKS v LIGHTNING`) och vilka andra talare som finns i samma intervju
 - Märk varje talare som **spelare** eller **tränare** (tränarna är få och kan listas manuellt).
+- Rapportera hur stor andel som kopplades, och lämna osäkra fall utanför.
 
 ### 3.4 Förväntad datamängd (uppskatta i första steget)
-Grovt: cirka 3 serier per år (två konferensfinaler och en final) × cirka 20 år ≈ **60 serier**, med många transkript per serie. Antalet *serier* begränsar RQ2. Antalet *transkript* räcker gott för RQ1 och RQ3.
+Inventerat: **3 403 intervjuer i 56 event (~54 serier)**, 1997–2019. Antalet *serier* begränsar RQ2 på serienivå, så RQ2 använder också *nästa match* (flera hundra datapunkter). Antalet *intervjuer* räcker gott för RQ1 och RQ3.
 
 ## 4. Metod
 
-### 4.1 Förbehandling
-- Tolka HTML → dela upp i talarturer (`NAMN:` jämfört med `Q.`) → behåll **bara svaren**, men spara frågorna för kontext och eventuell analys.
-- Ta bort ASAP-boilerplate ("FastScripts Transcript by ASAP Sports" o.d.).
-- Tokenisering och lemmatisering med spaCy (`en_core_web_md` finns redan i lab-miljön).
-- Analysenhet: talartur, intervju och lag–match (aggregerat).
+Projektet är ett textmining-projekt, så kärnan bygger på teknikerna från kursens labbar (L1–L5). Det som inte kommer från labbarna är små tillägg.
 
-### 4.2 Språkliga features (tolkningsbara)
-- **Sentiment:** VADER som baslinje och en transformermodell (t.ex. `cardiffnlp/twitter-roberta-base-sentiment` eller liknande).
-- **Pronomen:** andel "I/me/my" jämfört med "we/us/our".
-- **Garderingsord och osäkerhet:** lexikon (t.ex. "maybe", "hopefully", "I think", "we'll see").
-- **Säkerhet:** "definitely", "know", "will".
-- **Negationer**, **framtids- jämfört med dåtidsfokus**, **ansvar och attribution** (lexikon eller egendefinierat).
-- **Stil:** svarslängd, meningslängd, ordvariation (type-token ratio).
-- **Embeddings:** Sentence-BERT för semantisk förändring över serien.
+```
+skrapa → tolka → NER-maskning + entity linking (L3)
+  → TF-IDF / Count / embeddings (L1, L4)
+  → NB, LR, BERT, LLM mot Dummy- och ställningsbaslinjer (L2, L5)   → RQ1, RQ2
+  → LDA över tid, TF-IDF-nyckelord, t-SNE/KMeans, felanalys (L4, L1, L3)  → RQ3
+```
 
-### 4.3 RQ1: beskrivande analys
-- Jämför fördelningar efter vinst och förlust (Mann–Whitney eller permutationstest, effektstorlekar).
-- Gärna **mixed-effects-regression** med talare och serie som slumpeffekter, eftersom samma personer förekommer många gånger.
-- Log-odds-ratio (med informativ prior, Monroe et al. 2008) för de mest utmärkande orden efter vinst och förlust.
+### 4.1 Dataset och förbehandling
+- **Skrapning** (kickoff: "Collecting your own data"): `src/crawl_asap.py`, cachad och långsam.
+- **Tolkning:** intervjuns huvud (event, datum, talare, matchnummer, resultat) och talarturer (`NAMN:` jämfört med `Q.`). Behåll bara svaren och ta bort moderator och boilerplate.
+- **NER-maskning (L3):** spaCy `en_core_web_md` hittar PERSON, ORG och GPE och ersätter dem med platshållare (`[PERSON]`, `[TEAM]`, `[CITY]`), så att modellerna inte lär sig "Blackhawks = vinnare". Utvärdera maskningen på ett litet handannoterat urval (precision och recall, L3 problem 1), med en enkel efterbehandlare för lagnamn som NER missar (L3 problem 3).
+- **Entity linking (L3 problem 4–6):** koppla talare till lag. Kunskapsbasen är laguppställningar (NHL-API eller Hockey-Reference), och kontexten är eventets titel och vilka andra talare som finns i samma intervju. Baslinje: tränarna listas manuellt.
+- **Två analysenheter:**
+  - **Intervju** (~3 400 dokument): en person efter en match, med etiketten *vann/förlorade matchen*.
+  - **Lag × match** (~600 dokument): alla svar från ett lag mellan match k och k+1, med etiketterna *vinner nästa match* och *vinner serien* samt ställningen efter match k.
 
-### 4.4 RQ2: prediktion
-- **Enhet:** (serie, lag, efter match k) för k = 1, 2, 3. Målet är om laget vinner serien.
-- **Jämför tre modeller:**
-  1. **Bara kontext:** ställning i serien (t.ex. 2–1), hemmafördel/seedning. *Baslinjen att slå.*
-  2. **Bara språk:** features från 4.2, och/eller TF-IDF + logistisk regression.
-  3. **Kontext + språk.**
-- Valfritt: finjusterad (Ro)BERTa eller en LLM med zero/few-shot som jämförelse.
-- **Mått:** AUC, F1, log-loss. Litet n, så rapportera varians över folds.
-- **Dela upp data rätt:** gruppera efter **serie** (samma serie får aldrig förekomma i både tränings- och testdata) och helst även efter tid (träna på äldre år, testa på nyare).
+### 4.2 Representationer (L1, L4)
+- **Count-vektorer** (`CountVectorizer`) för Naive Bayes och LDA.
+- **TF-IDF** (`TfidfVectorizer`, lemman, ord och ordpar) för logistisk regression och nyckelord.
+- **Dense embeddings** (`SentenceTransformer`, t.ex. `google/embeddinggemma-2` som i labbarna) per svar, med medelvärde per dokument.
+- *Tillägg utanför labbarna:* VADER-sentiment och andelen "vi" jämfört med "jag" som några få tolkningsbara features.
 
-### 4.5 RQ3: tolkning
-- Koefficienter för de tolkningsbara modellerna, SHAP/LIME för de mer komplexa.
-- **Kvalitativ felanalys:** läs serier där modellen hade fel.
+### 4.3 RQ1: klassificera matchresultatet från texten (L2, L1, L5)
+Enhet: intervju. Etikett: vann eller förlorade laget matchen.
+
+| Modell | Lab |
+|---|---|
+| `DummyClassifier` (majoritetsklass, stratifierad) | L2, baslinjer |
+| `CountVectorizer` + `MultinomialNB` | L2 |
+| TF-IDF + logistisk regression | L1 + L2 |
+| Embeddings + logistisk regression | L1, L4 |
+| Finjusterad BERT (engelsk, t.ex. `bert-base-uncased`) med `Trainer` | L2 problem 6 |
+| Zero-shot-LLM (Gemma-4-it: "Låter talaren som att laget vann?") | L5 |
+
+- Utvärdera med `classification_report`, macro-F1 och confusion matrix (L2). Hantera obalans, t.ex. med fler spelare än tränare (L2 problem 4).
+- Jämför spelare och tränare separat.
+- Den här uppgiften fungerar också som en **positiv kontroll**: om representationerna fungerar ska det gå bra att förutsäga resultatet av en match som redan är spelad.
+
+### 4.4 RQ2: förutsäga framtiden (kärnfrågan)
+Enhet: lag × match. Etikett: *vinner nästa match* (fler datapunkter) och *vinner serien*.
+
+1. **Bara ställningen:** logistisk regression på ställningen (+ hemmafördel). *Baslinjen att slå.*
+2. **Bara text:** NB, TF-IDF+LR, embeddings+LR (+ eventuellt BERT eller LLM).
+3. **Ställningen + text.**
+
+- **Parvis upplägg:** skillnaden mellan lag A och lag B per serie och match, så att samma utfall inte räknas två gånger.
+- **Mått:** AUC, F1 och log-loss per k, med varians över folds och seeds.
+- *Tillägg utanför labbarna:* bootstrap eller permutationstest (blanda om texterna inom samma ställning) för att avgöra om modell 3 är signifikant bättre än modell 1. Ett nollresultat är ett giltigt svar.
+
+### 4.5 RQ3: vad pratar vinnare och förlorare om? (L4, L1, L3)
+- **LDA** (gensim, välj antal topics med perplexity, L4 problem 5–6): topicfördelning efter vinst och förlust, och **utvecklingen genom serien** (match 1 → 7). Det är projektets tidsdimension.
+- **Nyckelord med TF-IDF** (L1 problem 2) för vinst- och förlustdokument, och för spelare och tränare.
+- **Embeddings + t-SNE** (L4) färgade efter resultat och roll. **KMeans + klusterbeskrivning** (L4 problem 3–4) för att hitta typer av intervjuer.
+- **Feature importance:** de tyngsta orden i NB och LR.
+- **Felanalys** (L3, kickoff): läs intervjuer och serier där modellerna hade fel.
 
 ### 4.6 Utvärderingsfällor (från Lones, "How to avoid ML pitfalls")
-- Läckage: intervjuer *efter* sista matchen i serien får inte användas för att förutsäga serien.
-- Samma talare i träning och test: överväg att gruppera efter lag–säsong.
-- Rapportera allt relativt baslinjen. "X fungerar bra" betyder inget utan jämförelse.
+- **Uppdelning:** gruppera efter **serie** (samma serie får aldrig förekomma i både tränings- och testdata). Gör en extra körning där modellerna tränas på äldre år och testas på nyare.
+- **Läckage:**
+  - RQ2 använder bara intervjuer före match k+1.
+  - Intervjuer efter seriens sista match används aldrig för att förutsäga serien.
+  - Egennamn maskeras.
+  - Ord som direkt avslöjar ställningen ("Game 7", "eliminated") diskuteras och testas i en ablation.
+- Rapportera allt relativt baslinjerna. "X fungerar bra" betyder inget utan jämförelse.
 - Robusthet: varians över folds och seeds (krävs för A i *Interpretation*).
 
 ## 5. Kursens formella krav (sammanfattning)
@@ -124,7 +152,7 @@ Koden skrivs med hjälp av Claude, så kodtiden är inte flaskhalsen. Begränsni
 
 ## 7. Föreslagen repostruktur
 ```
-nhl-playoff-language/
+postgame-signals/
 ├── README.md
 ├── plan.md
 ├── pyproject.toml          # uv
@@ -136,9 +164,11 @@ nhl-playoff-language/
 │   ├── crawl_asap.py       # år → event → intervju, med cache och throttling
 │   ├── parse_transcripts.py
 │   ├── fetch_results.py
-│   ├── link_speakers.py
-│   ├── features.py
-│   └── models.py
+│   ├── link_speakers.py    # entity linking talare → lag (L3)
+│   ├── mask_entities.py    # NER-maskning av egennamn (L3)
+│   ├── represent.py        # Count, TF-IDF, embeddings (L1, L4)
+│   ├── classify.py         # NB, LR, BERT, LLM + baslinjer (L2, L5): RQ1, RQ2
+│   └── topics.py           # LDA, nyckelord, t-SNE/KMeans (L4, L1): RQ3
 ├── notebooks/              # utforskning och figurer
 └── report/                 # ACL-mallen (LaTeX)
 ```
@@ -148,7 +178,7 @@ nhl-playoff-language/
 | Risk | Åtgärd |
 |---|---|
 | ASAP täcker färre år eller rundor än väntat | Inventera först. Utöka till NCAA Frozen Four eller andra sporter på ASAP om det behövs. |
-| För få serier för RQ2 (litet n) | Fokusera på RQ1 och RQ3 med statistisk analys; RQ2 som kompletterande analys med tydlig osäkerhet. Använd analysenheten lag–match (fler datapunkter). |
+| För få serier för RQ2 (litet n) | Förutsäg *nästa match* (lag × match, fler datapunkter) och inte bara serien. Rapportera tydlig osäkerhet. RQ1 och RQ3 bär rapporten om RQ2 blir svag. |
 | Svårt att koppla talare till lag | Börja med tränare och kaptener; använd laguppställningar och eventens titlar; lämna osäkra fall utanför och rapportera hur många. |
 | Språket speglar bara resultatet | Det är själva frågan: jämförelsen med en kontextbaslinje svarar på den. |
 | Ojämn täckning över tid | Kontrollera för år och diskutera det som en begränsning. |
@@ -159,8 +189,14 @@ Den första idén ("kan man ana att en tränare får sparken utifrån presskonfe
 - YouTube **spärrade IP-adressen** (`IpBlocked`) efter ~28 transkripthämtningar med `youtube-transcript-api`.
 - Idén lades ner till förmån för ASAP Sports (ren text, talarna redan uppdelade, inga transkriberingsproblem). Idén kan vara en möjlig framtida utbyggnad.
 
-## 10. Första konkreta steg i den nya sessionen
-1. `uv init` i det nya repot. Beroenden: `requests`, `beautifulsoup4`, `pandas`, `spacy`, `scikit-learn`, `vaderSentiment`, `transformers`, `statsmodels`.
-2. Skriv `src/crawl_asap.py`: för varje år 1992–2026 i kategori 5, lista event, filtrera på `NHL STANLEY CUP FINAL`, `CONFERENCE FINAL` (och ev. andra slutspelsrundor), spara rå HTML i `data/raw/asap/` och skriv en inventering (år, event, antal intervjuer).
-3. Utifrån inventeringen: bekräfta tidsspannet och antalet serier, och justera omfånget.
-4. Mejla eller boka ett möte med läraren och pitcha RQ1–RQ3.
+## 10. Status och nästa steg
+Klart (2026-12-07):
+- uv-projekt (`pyproject.toml`) och `src/crawl_asap.py` (events → inventering → nedladdning, cachad och throttlad).
+- Inventering: 3 403 intervjuer i 56 event. Nedladdning av intervjusidorna pågår.
+
+Nästa steg:
+1. `parse_transcripts.py`: huvud (matchnummer, resultat) och talarturer → parquet.
+2. Matchresultat och ställning per serie. Kontrollera mot resultaten som tolkats ur transkripten.
+3. `link_speakers.py` och `mask_entities.py` (L3).
+4. Representationer och klassificering för RQ1 och RQ2, sedan LDA och övrig tolkning för RQ3.
+5. Mejla eller boka ett möte med läraren och pitcha RQ1–RQ3 (den här veckan).
