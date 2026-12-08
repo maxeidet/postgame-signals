@@ -192,11 +192,28 @@ Den första idén ("kan man ana att en tränare får sparken utifrån presskonfe
 ## 10. Status och nästa steg
 Klart (2026-12-07):
 - uv-projekt (`pyproject.toml`) och `src/crawl_asap.py` (events → inventering → nedladdning, cachad och throttlad).
-- Inventering: 3 403 intervjuer i 56 event. Nedladdning av intervjusidorna pågår.
+- Inventering och nedladdning: alla 3 403 intervjuer i 56 event är cachade (65 MB).
+- `src/parse_transcripts.py` → `data/interim/interviews.parquet` och `turns.parquet`: 70 717 turer (33 726 frågor, 36 991 svar), 2,84 miljoner ord i svaren, 93,7 % av svaren kopplade till en talare i sidhuvudet (med `show_player`-id).
+  - Typ av dag: 1 660 matchdag, 1 682 träningsdag, 42 före match, 19 övriga.
+  - Matchnummer finns i sidhuvudet t.o.m. 2016. 2017–2019 står det bara "Postgame/Pregame/Practice Day", så matchen måste kopplas via datum.
+  - Resultat finns i sidhuvudet bara för ~480 intervjuer → **externa matchresultat behövs** (datum → match, resultat, ställning).
+  - Att rensa i kopplingssteget: moderatorer (`THE MODERATOR`, `JAMEY HORAN` m.fl.), tv- och ligafolk (`COMMISSIONER BETTMAN`, `PIERRE McGUIRE`), stavfel i talarnamn, 2016 års dubblerade östra konferensfinal och 1998 års extra event `NHL STANLEY CUP`.
+
+- `src/fetch_results.py` (2026-12-08) hämtar resultat från NHL:s öppna API (`api-web.nhle.com`, cachat i `data/raw/nhl/`):
+  - `games.parquet`: 54 serier och 315 matcher med datum, lag, mål och övertid.
+  - `team_games.parquet`: 630 rader (lag × match) med utfall, ställning efter match k, vinst i nästa match och seriesegrare.
+  - `interview_games.parquet`: varje intervju kopplad till serie och match via event och datum. Fördelning: 1 664 efter match, 1 423 mellan matcher (efter match k, före k+1), 269 dagen före match 1 (mediadag) och 43 före match.
+  - Kontroll: alla 482 resultat i sidhuvudena stämmer med API:t (100 %). Bara 1 matchnummer i sidhuvudet avviker från API:ts match det datumet (2004 WCF, intervju 34471).
+  - Event 24838 (1998, `NHL STANLEY CUP`, 4 sidor) är uteslutet: datumen matchar ingen match. 2016 års dubblerade östra konferensfinal hamnar i samma serie.
+  - Första baslinjesiffror (de 54 serierna, okorrigerat):
+    - laget som leder serien vinner den i 78,5 % av fallen
+    - ett lag som vann senaste matchen vinner nästa i bara 44,8 % av fallen
+    - ställningen säger alltså mycket om seriesegraren men nästan inget om nästa match, vilket är intressant för RQ2
+  - Obs: sidor märkta "Game N" på matchdagen kan fortfarande vara intervjuer från morgonträningen. Det går inte att avgöra från sidhuvudet, så det kan behöva kontrolleras i texten.
 
 Nästa steg:
-1. `parse_transcripts.py`: huvud (matchnummer, resultat) och talarturer → parquet.
-2. Matchresultat och ställning per serie. Kontrollera mot resultaten som tolkats ur transkripten.
-3. `link_speakers.py` och `mask_entities.py` (L3).
+1. Baslinje för RQ2: vinstandel givet ställningen. Överväg att hämta alla fyra rundor 1997–2019 från API:t för en stabilare skattning (ingen text behövs för baslinjen).
+2. `link_speakers.py` (L3): talare → lag (via `show_player`-id, namn och lagnamn i texten). Filtrera bort moderatorer, media och liga, och rätta stavfel.
+3. `mask_entities.py` (L3): NER-maskning plus maskning av ord som avslöjar resultatet (för RQ1).
 4. Representationer och klassificering för RQ1 och RQ2, sedan LDA och övrig tolkning för RQ3.
 5. Mejla eller boka ett möte med läraren och pitcha RQ1–RQ3 (den här veckan).
