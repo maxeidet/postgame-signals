@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "beautifulsoup4>=4.15.0",
+    "ftfy>=6.3.1",
     "lxml>=6.2.1",
     "pandas>=3.1.2",
     "pyarrow>=26.0.1",
