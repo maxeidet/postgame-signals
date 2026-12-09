@@ -141,14 +141,25 @@ Enhet: lag × match. Etikett: *vinner nästa match* (fler datapunkter) och *vinn
 
 ## 6. Tidsplan
 
-Koden skrivs med hjälp av Claude, så kodtiden är inte flaskhalsen. Begränsningarna är tillgänglig data och 6-sidorsgränsen.
+Uppdaterad 2026-12-09. **Kodfrys 23 december**, texten skrivs mellan jul och nyår, inlämning vecka 3. Koden skrivs med Claude: räkna med **1 kodningsdag** (ons 9 dec) för hela analysen plus **1 dag** (ons 16 dec) för grafer och justeringar. Upptagen tor 10, fre 11, mån 14 och tor 17 dec. Resten av tiden är körningar, granskning och buffert. GPU-körningar (BERT och LLM) görs på LiU:s maskiner via ssh hemifrån, utan kö.
 
-| Vecka | Steg |
-|---|---|
-| 50 | **All kod klar.** Inventering → nedladdning (i bakgrunden, långsamt och cachat) → tolkning av talarturer → matchresultat → koppling talare → lag → match → features → modeller för RQ1–RQ3. **Pitcha idén för läraren den här veckan** (innan designvalen för RQ2 låses). |
-| 51 | Kör alla resultat. Pipelinen skapar alla tabeller och figurer med ett kommando (fasta seeds, varians över folds), så att inget behöver köras om under skrivandet. |
-| 52–2 | Skriv rapporten under julen: Data, Method, Results, Analysis, Conclusion. |
-| 2–3 | Korta till ≤ 6 sidor, abstract, AI-deklaration, kodlänk, korrekturläsning. **Lämna in** (vecka 3). |
+| Datum | Vecka | Steg | Klart när |
+|---|---|---|---|
+| **ons 9 dec** (idag) | 50 | **Kodningsdag.** `mask_entities.py` → `represent.py` (Count/TF-IDF/embeddings) → `classify.py` (RQ1: Dummy, NB, TF-IDF+LR, emb+LR; BERT och LLM testas på 50 intervjuer) → `predict_future.py` (RQ2: ställning/text/båda, grupperad CV) → `topics.py` (RQ3: LDA, nyckelord). Allt körs end-to-end lokalt på ett urval. Mejla läraren med pitchen. | Ett kommando ger alla tabeller på urvalet; mejlet skickat |
+| tor 10–fre 11 dec | 50 | Upptagen. | |
+| (lör 12–sön 13 dec) | 50 | Valfritt: starta GPU-körningen via ssh om du har en stund. | |
+| mån 14 dec | 51 | Upptagen. | |
+| **tis 15 dec** | 51 | **Körningsdag.** Hela pipelinen på LiU:s GPU via ssh: klassiska modeller, BERT, Gemma, flera seeds. Granska resultaten: läckage, rimliga baslinjer, konstiga fel. | Alla siffror till tabell RQ1 och RQ2 |
+| **ons 16 dec** | 51 | **Grafdag.** `figures.py`: ämnen över serien (vinst/förlust), RQ2 per k, t-SNE, förväxlingsmatris. Felanalys (exempel på felklassade intervjuer). | Alla figurer som pdf i `report/figures/` |
+| tor 17 dec | 51 | Upptagen. | |
+| fre 18 dec | 51 | Buffert: justera efter lärarens svar, robusthetskörningar (tidsuppdelad split, med/utan maskning), fyll i tabellerna i `main.tex`. | Tabellerna i rapporten är ifyllda |
+| mån 21–ons 23 dec | 52 | Buffert och städning: README, en kommandokedja som återskapar allt, frys koden (git-tagg). | **Kodfrys 23 dec** |
+| 24–26 dec | 52 | Jul, ledigt. | |
+| 27 dec–1 jan | 52–53 | **Skriv texten:** Data → Method → Results → Analysis → Introduction/Background → Conclusion, Limitations. | Fullständigt utkast |
+| 4–15 jan | 1–2 | Korta till ≤ 6 sidor, abstract (≤ 200 ord), Related Work, kontrollera referenser, AI-deklaration, kodlänk, korrekturläs. | Färdig pdf |
+| vecka 3 | 3 | **Lämna in** (kolla exakt datum i Lisam). | Inlämnat |
+
+Risker i tidsplanen: att läraren vill ändra en RQ (buffert 17–23 dec), att LLM-körningen tar längre tid än väntat (kör en mindre Gemma eller korta intervjuerna till de första N tokens).
 
 ## 7. Föreslagen repostruktur
 ```
@@ -211,9 +222,16 @@ Klart (2026-12-07):
     - ställningen säger alltså mycket om seriesegraren men nästan inget om nästa match, vilket är intressant för RQ2
   - Obs: sidor märkta "Game N" på matchdagen kan fortfarande vara intervjuer från morgonträningen. Det går inte att avgöra från sidhuvudet, så det kan behöva kontrolleras i texten.
 
+- `src/link_speakers.py` (2026-12-08) gör entity linking av talare (L3) mot en kunskapsbas från NHL-API:t: säsongstrupper för de två lagen i varje serie plus huvudtränare per match (`/gamecenter/{id}/right-rail`).
+  - Steg: omnämnande → talare (sidhuvudets h3, fuzzy för stavfel) → roll (stopplista för moderatorer, liga, media och läkare; "COACH"-etikett per serie) → lag (trupp: exakt namn, efternamn + initial, fuzzy; tränarlistan; annars spridning via delade intervjuer).
+  - Resultat: 1 418 talare (serie × person). Lagkopplade spelare: 1 163 exakt, 23 efternamn, 6 fuzzy. 111 huvudtränare via tränarlistan. 60 personal (GM, ägare) via spridning. 55 okända.
+  - 99,7 % av spelarnas och tränarnas svarsord har ett lag. Ordandelar: tränare 52 %, spelare 44 %, personal 1,5 %, okända 1,5 %, uteslutna 1,3 %.
+  - De okända är mest intervjuer som inte hör till serien (draftkandidater 2007, prisnominerade 2013, legender), plus Rick Ley (tillförordnad TOR-tränare 2002) och Rick Bowness (assisterande TBL 2015).
+  - Utdata: `speakers.parquet`, `answers.parquet` (svarsturer med roll, lag och motståndare) och `interview_teams.parquet` (dominerande lag per intervju; 3 346 av 3 403 intervjuer, bara 36 blandade).
+  - Datamängd för RQ1: 1 635 intervjuer efter match med lag och utfall (55,8 % vinster; 858 tränare, 721 spelare, 56 blandade; 1,07 miljoner ord).
+
 Nästa steg:
-1. Baslinje för RQ2: vinstandel givet ställningen. Överväg att hämta alla fyra rundor 1997–2019 från API:t för en stabilare skattning (ingen text behövs för baslinjen).
-2. `link_speakers.py` (L3): talare → lag (via `show_player`-id, namn och lagnamn i texten). Filtrera bort moderatorer, media och liga, och rätta stavfel.
-3. `mask_entities.py` (L3): NER-maskning plus maskning av ord som avslöjar resultatet (för RQ1).
-4. Representationer och klassificering för RQ1 och RQ2, sedan LDA och övrig tolkning för RQ3.
-5. Mejla eller boka ett möte med läraren och pitcha RQ1–RQ3 (den här veckan).
+1. `mask_entities.py` (L3): NER-maskning med spaCy (lag, städer, personnamn) plus maskning av ord som avslöjar resultatet (för RQ1).
+2. Baslinje för RQ2: vinstandel givet ställningen. Överväg alla fyra rundor 1997–2019 för en stabilare skattning.
+3. Representationer och klassificering för RQ1 och RQ2, sedan LDA och övrig tolkning för RQ3.
+4. Mejla eller boka ett möte med läraren och pitcha RQ1–RQ3 (den här veckan).
