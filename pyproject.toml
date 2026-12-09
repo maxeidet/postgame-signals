@@ -3,10 +3,24 @@ name = "postgame-signals"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "accelerate>=1.16.0",
     "beautifulsoup4>=4.15.0",
+    "bitsandbytes>=0.50.2 ; sys_platform == 'linux'",
+    "datasets>=5.2.0",
+    "en-core-web-md>=3.8.0",
     "ftfy>=6.3.1",
+    "gensim>=4.4.0",
     "lxml>=6.2.1",
+    "matplotlib>=3.11.2",
     "pandas>=3.1.2",
     "pyarrow>=26.0.1",
     "requests>=2.34.2",
+    "scikit-learn>=1.9.1",
+    "sentence-transformers[image,video]>=6.1",
+    "spacy>=3.8.18",
+    "torch>=2.14",
+    "transformers>=5.19",
 ]
+
+[tool.uv.sources]
+en-core-web-md = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_md-3.8.0/en_core_web_md-3.8.0-py3-none-any.whl" }
